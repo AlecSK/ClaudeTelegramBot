@@ -10,7 +10,7 @@ sys.stderr.reconfigure(encoding="utf-8")
 
 from dotenv import load_dotenv
 from openai import OpenAI
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import BotCommand, BotCommandScopeAllPrivateChats, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction
 from telegram.error import NetworkError, TimedOut
 from telegram.ext import (
@@ -364,12 +364,13 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def post_init(application: Application) -> None:
-    await application.bot.set_my_commands([
+    commands = [
         BotCommand("start", "Приветствие и список команд"),
         BotCommand("status", "Статус бота и текущей модели"),
         BotCommand("new", "Сбросить историю диалога"),
         BotCommand("model", "Выбрать модель"),
-    ])
+    ]
+    await application.bot.set_my_commands(commands, scope=BotCommandScopeAllPrivateChats())
 
 
 async def error_handler(_update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
