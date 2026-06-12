@@ -10,7 +10,7 @@ sys.stderr.reconfigure(encoding="utf-8")
 
 from dotenv import load_dotenv
 from openai import OpenAI
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction
 from telegram.error import NetworkError, TimedOut
 from telegram.ext import (
@@ -363,6 +363,15 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logger.info("chat_id=%d response_len=%d", chat_id, len(response))
 
 
+async def post_init(application: Application) -> None:
+    await application.bot.set_my_commands([
+        BotCommand("start", "Приветствие и список команд"),
+        BotCommand("status", "Статус бота и текущей модели"),
+        BotCommand("new", "Сбросить историю диалога"),
+        BotCommand("model", "Выбрать модель"),
+    ])
+
+
 async def error_handler(_update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     if isinstance(context.error, (TimedOut, NetworkError)):
         logger.warning("Сетевая ошибка (прокси): %s", context.error)
@@ -386,7 +395,7 @@ def main():
         read_timeout=30.0,
         write_timeout=30.0,
     )
-    app = Application.builder().token(TELEGRAM_TOKEN).request(request).build()
+    app = Application.builder().token(TELEGRAM_TOKEN).request(request).post_init(post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("status", cmd_status))
     app.add_handler(CommandHandler("new", cmd_new))

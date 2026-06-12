@@ -2,60 +2,98 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Commands
+## Команды
 
 ```powershell
-# Install dependencies
+# Установка зависимостей
 .\.venv\Scripts\pip install -r requirements.txt
 
-# Run
+# Запуск
 .\.venv\Scripts\python.exe bot.py
 
-# Syntax check
+# Проверка синтаксиса
 .\.venv\Scripts\python.exe -m py_compile bot.py
 ```
 
-Always use `.venv\Scripts\python.exe`, never the system Python (`C:\Python314\python.exe`).
+Всегда использовать `.venv\Scripts\python.exe`, никогда системный Python (`C:\Python314\python.exe`).
 
-VSCode F5 requires both `.vscode/launch.json` (`"python": "${workspaceFolder}/.venv/Scripts/python.exe"`) and `.vscode/settings.json` (`"python.defaultInterpreterPath": ...`) — one file alone is not enough.
+VSCode F5 требует оба файла: `.vscode/launch.json` (`"python": "${workspaceFolder}/.venv/Scripts/python.exe"`) и `.vscode/settings.json` (`"python.defaultInterpreterPath": ...`) — одного файла недостаточно.
 
-## Environment variables
+Если F5 запускает системный Python вместо `.venv` — выполнить `Ctrl+Shift+P` → **Python: Select Interpreter** → выбрать `.venv\Scripts\python.exe`. Нужно сделать один раз для workspace.
 
-All variables are loaded from `.env` via `python-dotenv`. **Save `.env` in UTF-8 without BOM** — if the file has a BOM, the first variable (`TELEGRAM_TOKEN`) will be silently skipped by `load_dotenv()`.
+## Переменные окружения
 
-| Variable | Required | Description |
+Все переменные загружаются из `.env` через `python-dotenv`. **Сохранять `.env` в UTF-8 без BOM** — если файл с BOM, первая переменная (`TELEGRAM_TOKEN`) будет молча пропущена `load_dotenv()`.
+
+| Переменная | Обязательная | Описание |
 |---|---|---|
-| `TELEGRAM_TOKEN` | yes | Telegram bot token |
-| `ALLOWED_USERS` | no | Comma-separated Telegram user IDs whitelist. Empty = allow all. |
-| `GROQ_API_KEY` | one of two | Groq API key |
-| `GEMINI_API_KEY` | one of two | Google Gemini API key |
-| `DEFAULT_MODEL` | no | Default model (default: `llama-3.3-70b-versatile`) |
-| `TELEGRAM_PROXY` | no | HTTP proxy for Telegram API only (not LLM calls). Leave empty — not needed for direct connections. |
+| `TELEGRAM_TOKEN` | да | Токен Telegram-бота |
+| `ALLOWED_USERS` | нет | Белый список user ID через запятую. Пусто = разрешить всем. |
+| `GROQ_API_KEY` | один из двух | API-ключ Groq |
+| `GEMINI_API_KEY` | один из двух | API-ключ Google Gemini |
+| `DEFAULT_MODEL` | нет | Модель по умолчанию (default: `llama-3.3-70b-versatile`) |
+| `TELEGRAM_PROXY` | нет | HTTP-прокси только для Telegram API (не для LLM). Оставить пустым при прямом подключении. |
 
-At least one of `GROQ_API_KEY` / `GEMINI_API_KEY` must be set, otherwise the bot refuses to start.
+Хотя бы один из `GROQ_API_KEY` / `GEMINI_API_KEY` должен быть задан, иначе бот не запустится.
 
-## Architecture
+## Архитектура
 
-Single-file bot (`bot.py`). No tests, no packages — everything is in one module.
+Однофайловый бот (`bot.py`). Без тестов, без пакетов — всё в одном модуле.
 
-**Request flow:**
-1. Telegram update → `require_allowed` decorator checks whitelist → handler
-2. Text messages → `handle_message` → appends to `histories[chat_id]` → `call_llm` (blocking, runs in executor) → reply
-3. Photo messages → `handle_photo` → downloads photo → base64-encodes → sends as one-shot vision message (not stored in history) → reply
+**Поток запросов:**
+1. Telegram update → декоратор `require_allowed` проверяет белый список → handler
+2. Текстовые сообщения → `handle_message` → добавляет в `histories[chat_id]` → `call_llm` (блокирующий, запускается в executor) → ответ
+3. Фото → `handle_photo` → скачивает фото → кодирует в base64 → отправляет как одиночное vision-сообщение (не сохраняется в историю) → ответ
 
-**State (in-memory, lost on restart):**
-- `histories: dict[int, list[dict]]` — per-chat conversation history
-- `current_model: dict[int, str]` — per-chat selected model
-- `chat_locks: dict[int, asyncio.Lock]` — prevents concurrent requests per chat
+**Состояние (в памяти, теряется при перезапуске):**
+- `histories: dict[int, list[dict]]` — история диалога на каждый чат
+- `current_model: dict[int, str]` — выбранная модель на каждый чат
+- `chat_locks: dict[int, asyncio.Lock]` — предотвращает параллельные запросы в одном чате
 
-**LLM providers** — both use OpenAI-compatible API (`openai.OpenAI` with custom `base_url`):
-- **Groq** (`GROQ_API_KEY`) — llama-3.3-70b-versatile, llama-3.1-8b-instant, gemma2-9b-it. Text only.
-- **Gemini** (`GEMINI_API_KEY`) — gemini-2.0-flash, gemini-2.5-flash, gemini-2.5-pro. Text + images (`"vision": True`).
+**LLM-провайдеры** — оба используют OpenAI-совместимый API (`openai.OpenAI` с кастомным `base_url`):
+- **Groq** (`GROQ_API_KEY`) — llama-3.3-70b-versatile, llama-3.1-8b-instant, gemma2-9b-it. Только текст.
+- **Gemini** (`GEMINI_API_KEY`) — gemini-2.0-flash, gemini-2.5-flash, gemini-2.5-pro. Текст + изображения (`"vision": True`).
 
-Adding a model = one entry in the `MODELS` dict. Vision models require `"vision": True` to receive photos.
+Добавить модель = одна запись в словарь `MODELS`. Vision-модели требуют `"vision": True` для приёма фото.
 
-**Telegram bot commands:**
-- `/start` — greeting + command list
-- `/status` — current model, history length, API key presence
-- `/new` — clear conversation history for the chat
-- `/model` — show model picker (inline keyboard)
+**Команды бота:**
+- `/start` — приветствие и список команд
+- `/status` — текущая модель, длина истории, наличие API-ключей
+- `/new` — сбросить историю диалога в чате
+- `/model` — выбор модели (inline-клавиатура)
+
+**Обновление меню команд в Telegram:**
+Меню команд регистрируется автоматически при старте через `post_init` → `set_my_commands`. BotFather трогать не нужно.
+
+## Деплой
+
+Бот запущен в Docker-контейнере на сервере **Dev06**.
+
+| Параметр | Значение |
+|---|---|
+| Сервер | Dev06 · Azure West Europe |
+| Хост | `dev-06.westeurope.cloudapp.azure.com` |
+| SSH alias | `dev06` (см. `~/.ssh/config`) |
+| Директория | `/home/alecadmin/ClaudeTelegramBot/` |
+| Контейнер | `telegram-bot` |
+| Restart policy | `unless-stopped` |
+
+**Управление контейнером:**
+
+```powershell
+# Статус
+ssh.exe dev06 "docker ps --filter name=telegram-bot"
+
+# Логи
+ssh.exe dev06 "docker logs telegram-bot --tail 50"
+
+# Остановить
+ssh.exe dev06 "docker stop telegram-bot"
+
+# Запустить
+ssh.exe dev06 "docker start telegram-bot"
+
+# Передеплой после изменений bot.py
+scp.exe bot.py dev06:/home/alecadmin/ClaudeTelegramBot/bot.py
+ssh.exe dev06 "cd /home/alecadmin/ClaudeTelegramBot && docker compose up --build -d"
+```
