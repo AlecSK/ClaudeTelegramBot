@@ -46,6 +46,15 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "llama-3.3-70b-versatile")
 
+# Системный промпт. Подставляется в начало каждого запроса к модели.
+# Можно переопределить через переменную окружения SYSTEM_PROMPT; пустое значение — отключить.
+_DEFAULT_SYSTEM_PROMPT = (
+    "Ты — полезный ассистент в Telegram. Отвечай на русском языке, если пользователь "
+    "пишет по-русски. У тебя нет доступа к интернету и реальным данным (погода, курсы валют, "
+    "новости, расписания) — честно говори об этом и не выдумывай факты. Будь кратким и по делу."
+)
+SYSTEM_PROMPT = os.getenv("SYSTEM_PROMPT", _DEFAULT_SYSTEM_PROMPT).strip()
+
 ALLOWED_USERS: set[int] = set()
 _raw = os.getenv("ALLOWED_USERS", "").strip()
 if _raw:
@@ -128,6 +137,8 @@ def call_llm(model: str, messages: list[dict]) -> str:
     if not api_key:
         return f"Ошибка: переменная окружения {cfg['key_env']} не задана."
     client = OpenAI(api_key=api_key, base_url=cfg["base_url"])
+    if SYSTEM_PROMPT:
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}, *messages]
     try:
         resp = client.chat.completions.create(
             model=model,
