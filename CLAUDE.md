@@ -51,7 +51,7 @@ VSCode F5 требует оба файла: `.vscode/launch.json` (`"python": "$
 - `chat_locks: dict[int, asyncio.Lock]` — предотвращает параллельные запросы в одном чате
 
 **LLM-провайдеры** — оба используют OpenAI-совместимый API (`openai.OpenAI` с кастомным `base_url`):
-- **Groq** (`GROQ_API_KEY`) — llama-3.3-70b-versatile, llama-3.1-8b-instant, gemma2-9b-it. Только текст.
+- **Groq** (`GROQ_API_KEY`) — llama-3.3-70b-versatile, llama-3.1-8b-instant, openai/gpt-oss-20b. Только текст.
 - **Gemini** (`GEMINI_API_KEY`) — gemini-2.0-flash, gemini-2.5-flash, gemini-2.5-pro. Текст + изображения (`"vision": True`).
 
 Добавить модель = одна запись в словарь `MODELS`. Vision-модели требуют `"vision": True` для приёма фото.

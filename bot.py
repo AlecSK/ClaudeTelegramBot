@@ -9,7 +9,16 @@ sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import (
+    OpenAI,
+    APIConnectionError,
+    APITimeoutError,
+    AuthenticationError,
+    BadRequestError,
+    NotFoundError,
+    PermissionDeniedError,
+    RateLimitError,
+)
 from telegram import BotCommand, BotCommandScopeAllPrivateChats, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction
 from telegram.error import NetworkError, TimedOut
@@ -61,12 +70,12 @@ MODELS: dict[str, dict] = {
         "vision": False,
         "description": "Лёгкая и очень быстрая. Простые задачи, только текст.",
     },
-    "gemma2-9b-it": {
+    "openai/gpt-oss-20b": {
         "provider": "Groq",
         "base_url": "https://api.groq.com/openai/v1",
         "key_env": "GROQ_API_KEY",
         "vision": False,
-        "description": "Google Gemma 2 9B. Компактная, хороша для диалогов. Только текст.",
+        "description": "OpenAI GPT-OSS 20B. Компактная, хороша для диалогов. Только текст.",
     },
     "gemini-2.0-flash": {
         "provider": "Gemini",
@@ -103,6 +112,16 @@ def get_model(chat_id: int) -> str:
     return current_model.get(chat_id, DEFAULT_MODEL)
 
 
+def _error_code(exc: Exception) -> str | None:
+    """Достаёт error.code из тела ответа провайдера, если SDK не выставил атрибут."""
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            return err.get("code")
+    return None
+
+
 def call_llm(model: str, messages: list[dict]) -> str:
     cfg = MODELS[model]
     api_key = os.getenv(cfg["key_env"], "")
@@ -116,6 +135,36 @@ def call_llm(model: str, messages: list[dict]) -> str:
             timeout=60,
         )
         return resp.choices[0].message.content or "Пустой ответ от модели."
+    except (NotFoundError, BadRequestError) as exc:
+        # 404 — модели нет; 400 model_decommissioned — выведена из эксплуатации.
+        code = getattr(exc, "code", None) or _error_code(exc)
+        logger.warning("Модель недоступна model=%s code=%s", model, code)
+        if code == "model_decommissioned":
+            return (
+                f"Модель «{model}» выведена из эксплуатации провайдером и больше не работает.\n"
+                "Выбери другую: /model"
+            )
+        if isinstance(exc, NotFoundError):
+            return (
+                f"Модель «{model}» недоступна (не найдена у провайдера).\n"
+                "Выбери другую: /model"
+            )
+        return f"Запрос отклонён провайдером ({code or 'bad_request'}). Попробуй /new или другую модель: /model"
+    except RateLimitError:
+        logger.warning("Лимит запросов исчерпан model=%s", model)
+        return (
+            f"Лимит запросов к «{model}» исчерпан (rate limit / квота).\n"
+            "Подожди немного или выбери другую модель: /model"
+        )
+    except (AuthenticationError, PermissionDeniedError):
+        logger.error("Ошибка авторизации model=%s key_env=%s", model, cfg["key_env"])
+        return f"Ошибка авторизации у провайдера: проверь {cfg['key_env']}."
+    except APITimeoutError:
+        logger.warning("Таймаут запроса model=%s", model)
+        return "Провайдер не ответил вовремя (таймаут). Попробуй ещё раз."
+    except APIConnectionError:
+        logger.warning("Нет связи с провайдером model=%s", model)
+        return "Не удалось связаться с провайдером. Проверь сеть и попробуй ещё раз."
     except Exception as exc:
         logger.exception("Ошибка вызова LLM model=%s", model)
         return f"Ошибка: {exc}"
